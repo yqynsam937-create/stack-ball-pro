@@ -35,6 +35,7 @@ const canvas = document.getElementById('scene');
 
 /* ---------------- renderer ---------------- */
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+let renderScale = 1;               /* adaptive resolution factor (1 = full) */
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.85));
 renderer.toneMapping = THREE.LinearToneMapping;
 renderer.toneMappingExposure = 0.98;
@@ -790,11 +791,15 @@ function updateTrail(ballPos, colorHex, intensity) {
 }
 
 /* ---------------- helpers ---------------- */
+function applyRendererScale() {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.85) * renderScale);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+}
+
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.85));
-  renderer.setSize(w, h, false);
+  applyRendererScale();
 }
 window.addEventListener('resize', resize);

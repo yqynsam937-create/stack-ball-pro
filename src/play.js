@@ -897,12 +897,34 @@ function update(dt, raw) {
 
 /* ---------------- main loop ---------------- */
 let prev = performance.now();
+let adaptT = performance.now();
+let adaptFrames = 0;
+let adaptWarm = 2;                 /* ignore the first two windows (loading jank) */
+
 function frame(now) {
   requestAnimationFrame(frame);
   let raw = (now - prev) / 1000;
   prev = now;
   if (!isFinite(raw) || raw < 0) raw = 0.016;
   raw = Math.min(raw, 0.05);
+
+  /* ---- adaptive resolution: keeps weak devices smooth ---- */
+  adaptFrames++;
+  const adaptElapsed = now - adaptT;
+  if (adaptElapsed > 1500) {
+    const fps = adaptFrames / (adaptElapsed / 1000);
+    adaptFrames = 0; adaptT = now;
+    if (adaptWarm > 0) adaptWarm--;
+    else if (G.state === 'playing' || G.state === 'menu' || G.state === 'dying') {
+      if (fps < 40 && renderScale > 0.55) {
+        renderScale = Math.max(0.55, renderScale - 0.2);
+        applyRendererScale();
+      } else if (fps > 57 && renderScale < 1) {
+        renderScale = Math.min(1, renderScale + 0.1);
+        applyRendererScale();
+      }
+    }
+  }
 
   if (G.state === 'paused') { renderer.render(scene, camera); return; }
 
