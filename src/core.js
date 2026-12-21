@@ -25,7 +25,7 @@ const C = {
   BALL_R: 0.62,
   ORBIT: 1.72,
   LEVEL_PLATES: 22,
-  VISIBLE: 17,
+  VISIBLE: 13,
   FALL_SPEED: 13.5,
   DARK_HALF: 0.135
 };
@@ -34,9 +34,18 @@ C.SPACING = C.THICK + C.GAP;
 const canvas = document.getElementById('scene');
 
 /* ---------------- renderer ---------------- */
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-let renderScale = 1;               /* adaptive resolution factor (1 = full) */
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.85));
+const IS_MOBILE = (navigator.maxTouchPoints || 0) > 0 &&
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: (window.devicePixelRatio || 1) <= 1.3,   /* MSAA only where it is cheap */
+  powerPreference: 'high-performance',
+  stencil: false,
+  depth: true
+});
+let renderScale = IS_MOBILE ? 0.82 : 1;   /* adaptive resolution factor */
+const MAX_PIXELS = 1250000;               /* hard cap on shaded pixels */
+renderer.setPixelRatio(1);
 renderer.toneMapping = THREE.LinearToneMapping;
 renderer.toneMappingExposure = 0.98;
 if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -91,7 +100,7 @@ pmrem.compileEquirectangularShader();
 
 /* ---------------- backdrop ---------------- */
 const backdrop = new THREE.Mesh(
-  new THREE.SphereGeometry(140, 32, 24),
+  new THREE.SphereGeometry(140, 20, 12),
   new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
@@ -130,27 +139,20 @@ fill.position.set(-9, 2, -7);
 scene.add(fill);
 scene.add(fill.target);
 
-const warm = new THREE.DirectionalLight(0xff9a4d, 0.5);
-warm.position.set(-6, -10, 6);
-scene.add(warm);
-
 const ballLight = new THREE.PointLight(0x36f2d8, 12, 16, 2.0);
 scene.add(ballLight);
 
-/* light that always faces the ball from the viewer -> crisp chrome highlight */
-const frontLight = new THREE.PointLight(0xeaf4ff, 14, 40, 2.0);
+/* a cheap directional "rim" that rides with the camera (replaces 2 point lights) */
+const frontLight = new THREE.DirectionalLight(0xeaf4ff, 0.85);
 frontLight.position.set(3, 9, 16);
 scene.add(frontLight);
-
-const underLight = new THREE.PointLight(0xff3d84, 10, 22, 2.0);
-scene.add(underLight);
+scene.add(frontLight.target);
 
 /* ---------------- central pole ---------------- */
-const poleMat = new THREE.MeshPhysicalMaterial({
-  color: 0x101520, metalness: 0.65, roughness: 0.55,
-  clearcoat: 1.0, clearcoatRoughness: 0.15, envMapIntensity: 1.5
+const poleMat = new THREE.MeshStandardMaterial({
+  color: 0x101520, metalness: 0.65, roughness: 0.5, envMapIntensity: 1.3
 });
-const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 320, 40, 1), poleMat);
+const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 320, 24, 1), poleMat);
 scene.add(pole);
 
 function makeStripeTexture() {
@@ -173,7 +175,7 @@ function makeStripeTexture() {
   return t;
 }
 const poleGlow = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.595, 0.595, 320, 40, 1, true),
+  new THREE.CylinderGeometry(0.595, 0.595, 320, 24, 1, true),
   new THREE.MeshBasicMaterial({
     map: makeStripeTexture(), transparent: true, opacity: 0.3,
     blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false
@@ -197,7 +199,7 @@ function makeSoftSprite() {
 }
 const softTex = makeSoftSprite();
 
-const DUST_N = 320;
+const DUST_N = 150;
 const dustGeo = new THREE.BufferGeometry();
 {
   const pos = new Float32Array(DUST_N * 3);
@@ -216,34 +218,29 @@ scene.add(dust);
 
 /* ---------------- materials ---------------- */
 const safeMats = [0x0a63e8, 0x00a35c, 0x6d17e0, 0x0080b8, 0xb5179c, 0x76c400].map((c) =>
-  new THREE.MeshPhysicalMaterial({
-    color: c, metalness: 0.2, roughness: 0.22,
-    clearcoat: 0.7, clearcoatRoughness: 0.14, envMapIntensity: 0.5
+  new THREE.MeshStandardMaterial({
+    color: c, metalness: 0.22, roughness: 0.19, envMapIntensity: 0.8
   })
 );
 
-const darkMat = new THREE.MeshPhysicalMaterial({
-  color: 0x101018, metalness: 0.8, roughness: 0.46,
-  clearcoat: 0.9, clearcoatRoughness: 0.22,
+const darkMat = new THREE.MeshStandardMaterial({
+  color: 0x101018, metalness: 0.8, roughness: 0.42,
   emissive: 0x5c0012, emissiveIntensity: 0.5, envMapIntensity: 0.6
 });
 
-const goldMat = new THREE.MeshPhysicalMaterial({
-  color: 0xffb42a, metalness: 0.72, roughness: 0.26,
-  clearcoat: 1.0, clearcoatRoughness: 0.08,
-  emissive: 0xff7d00, emissiveIntensity: 0.55, envMapIntensity: 1.2
+const goldMat = new THREE.MeshStandardMaterial({
+  color: 0xffb42a, metalness: 0.78, roughness: 0.24,
+  emissive: 0xff7d00, emissiveIntensity: 0.55, envMapIntensity: 1.3
 });
 
-const crystalMat = new THREE.MeshPhysicalMaterial({
+const crystalMat = new THREE.MeshStandardMaterial({
   color: 0x6ee0ff, metalness: 0.3, roughness: 0.05,
-  transparent: true, opacity: 0.56,
-  clearcoat: 1.0, clearcoatRoughness: 0.02,
+  transparent: true, opacity: 0.6,
   emissive: 0x0e7091, emissiveIntensity: 1.1, envMapIntensity: 1.6
 });
 
-const goalMat = new THREE.MeshPhysicalMaterial({
+const goalMat = new THREE.MeshStandardMaterial({
   color: 0xf2fbff, metalness: 0.9, roughness: 0.08,
-  clearcoat: 1.0, clearcoatRoughness: 0.03,
   emissive: 0x2fe9ff, emissiveIntensity: 2.1, envMapIntensity: 1.8
 });
 
@@ -265,7 +262,7 @@ function fullRingGeo(inner, outer, t) {
     new THREE.Vector2(inner, t / 2 - r),
     new THREE.Vector2(inner, -t / 2 + r)
   ];
-  const g = new THREE.LatheGeometry(p, 96);
+  const g = new THREE.LatheGeometry(p, 56);
   geoCache.set(k, g);
   return g;
 }
@@ -277,7 +274,7 @@ function sectorGeo(inner, outer, a0, a1, t) {
   if (geoCache.has(k)) return geoCache.get(k);
 
   const shape = new THREE.Shape();
-  const N = Math.max(3, Math.ceil(span / 0.09));
+  const N = Math.max(3, Math.ceil(span / 0.17));
   shape.moveTo(Math.cos(a0) * outer, Math.sin(a0) * outer);
   for (let i = 1; i <= N; i++) { const a = a0 + span * i / N; shape.lineTo(Math.cos(a) * outer, Math.sin(a) * outer); }
   for (let i = N; i >= 0; i--) { const a = a0 + span * i / N; shape.lineTo(Math.cos(a) * inner, Math.sin(a) * inner); }
@@ -286,7 +283,7 @@ function sectorGeo(inner, outer, a0, a1, t) {
   const depth = Math.max(0.02, t - 0.08);
   const g = new THREE.ExtrudeGeometry(shape, {
     depth, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.038,
-    bevelSegments: 2, curveSegments: 1, steps: 1
+    bevelSegments: 1, curveSegments: 1, steps: 1
   });
   g.rotateX(Math.PI / 2);
   g.computeBoundingBox();
@@ -457,7 +454,7 @@ const ballMat = new THREE.MeshPhysicalMaterial({
   clearcoat: 1.0, clearcoatRoughness: 0.05,
   emissive: 0x123642, emissiveIntensity: 0.6, envMapIntensity: 1.6
 });
-const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(C.BALL_R, 48, 32), ballMat);
+const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(C.BALL_R, 30, 22), ballMat);
 ballGroup.add(ballMesh);
 
 function makeRingGlowTexture() {
@@ -507,12 +504,12 @@ scene.add(shadowBlob);
 /* ---------------- target reticle on the plate under the ball ---------------- */
 const halo = new THREE.Group();
 {
-  const gb = new THREE.TorusGeometry(0.96, 0.075, 10, 64);
+  const gb = new THREE.TorusGeometry(0.96, 0.075, 8, 40);
   gb.rotateX(Math.PI / 2);
   halo.add(new THREE.Mesh(gb, new THREE.MeshBasicMaterial({
     color: 0x02040a, transparent: true, opacity: 0.5, depthWrite: false, fog: false
   })));
-  const g = new THREE.TorusGeometry(0.96, 0.042, 10, 64);
+  const g = new THREE.TorusGeometry(0.96, 0.042, 8, 40);
   g.rotateX(Math.PI / 2);
   const m = new THREE.MeshBasicMaterial({
     color: 0x36f7d6, transparent: true, opacity: 0.95,
@@ -520,7 +517,7 @@ const halo = new THREE.Group();
   });
   halo.add(new THREE.Mesh(g, m));
   halo.userData.mat = m;
-  const g2 = new THREE.RingGeometry(0.98, 1.24, 64, 1);
+  const g2 = new THREE.RingGeometry(0.98, 1.24, 40, 1);
   g2.rotateX(-Math.PI / 2);
   const m2 = new THREE.MeshBasicMaterial({
     color: 0x36f7d6, transparent: true, opacity: 0.22,
@@ -533,7 +530,7 @@ const halo = new THREE.Group();
 ballGroup.add(halo);
 
 /* ---------------- shards (instanced) ---------------- */
-const SHARD_MAX = 420;
+const SHARD_MAX = 300;
 const shardGeo = new THREE.BoxGeometry(0.34, 0.085, 0.24);
 const shardMat = new THREE.MeshStandardMaterial({ metalness: 0.75, roughness: 0.32, flatShading: true, envMapIntensity: 1.2 });
 const shardMesh = new THREE.InstancedMesh(shardGeo, shardMat, SHARD_MAX);
@@ -610,7 +607,7 @@ function updateShards(dt) {
 
 /* ---------------- shockwave rings ---------------- */
 const waves = [];
-const waveGeo = new THREE.RingGeometry(0.86, 1.0, 64);
+const waveGeo = new THREE.RingGeometry(0.86, 1.0, 40);
 for (let i = 0; i < 10; i++) {
   const m = new THREE.Mesh(waveGeo, new THREE.MeshBasicMaterial({
     color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
@@ -645,7 +642,7 @@ function updateWaves(dt) {
 }
 
 /* ---------------- drill sparks (glowing chips while you drill) ---------------- */
-const SPARK_MAX = 260;
+const SPARK_MAX = 170;
 const sparkGeo = new THREE.SphereGeometry(0.075, 6, 5);
 const sparkMat = new THREE.MeshBasicMaterial({
   transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, fog: false
@@ -791,10 +788,18 @@ function updateTrail(ballPos, colorHex, intensity) {
 }
 
 /* ---------------- helpers ---------------- */
+function targetPixelRatio() {
+  const dpr = window.devicePixelRatio || 1;
+  let pr = Math.min(dpr, 1.6) * renderScale;
+  const css = Math.max(1, window.innerWidth * window.innerHeight);
+  if (css * pr * pr > MAX_PIXELS) pr = Math.sqrt(MAX_PIXELS / css);
+  return Math.max(0.5, pr);
+}
 function applyRendererScale() {
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.85) * renderScale);
+  renderer.setPixelRatio(targetPixelRatio());
   renderer.setSize(window.innerWidth, window.innerHeight, false);
 }
+applyRendererScale();
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;

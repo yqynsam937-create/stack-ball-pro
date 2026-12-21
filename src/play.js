@@ -114,18 +114,18 @@ const el = {
   start: $('startScreen'), over: $('overScreen'), pause: $('pauseScreen'),
   finalScore: $('finalScore'), finalBest: $('finalBest'), medal: $('medal'),
   flash: $('flash'), sound: $('btnSound'), pauseBtn: $('btnPause'),
-  startBest: $('startBest'),
+  startBest: $('startBest'), stats: $('stats'),
   pips: [].slice.call(document.querySelectorAll('#power .pips i')),
   shields: [].slice.call(document.querySelectorAll('#power .shields i')),
   powerBox: $('power'), rushBar: $('rushBar'), rushFill: $('rushBarFill')
 };
 
 /* ---------------- control constants ---------------- */
-const HOLD_MS = 0.19;      /* press longer than this -> continuous smashing   */
-const STILL_MS = 190;      /* the finger must be still this long to start drilling */
-const HOLD_BASE = 0.30;    /* pause between automatic smashes (seconds)        */
+const HOLD_MS = 0.15;      /* press longer than this -> continuous smashing   */
+const STILL_MS = 150;      /* the finger must be still this long to start drilling */
+const HOLD_BASE = 0.28;    /* pause between automatic smashes (seconds)        */
 const HOLD_MIN = 0.15;
-const HOLD_STEP = 0.018;   /* each extra auto-smash in a row chews faster      */
+const HOLD_STEP = 0.014;   /* each extra auto-smash in a row chews faster      */
 const STEER_K = 0.0122;    /* radians of tower rotation per pixel dragged      */
 const TAP_SLOP = 9;        /* px of movement that turns a press into a drag    */
 const KEY_STEER = 2.4;     /* rad/s with arrow keys                            */
@@ -154,7 +154,7 @@ const G = {
   dangerPulse: 0, slow: 0,
   ptr: null, keyHold: false, keyHeld: 0, keyTapBlocked: false, taughtHold: false,
   power: 0, powerTimer: 0, rush: 0, shield: 0, shieldProgress: 0,
-  chug: 0, sparkAcc: 0, darkBreaks: 0, rushCount: 0
+  chug: 0, sparkAcc: 0, darkBreaks: 0, rushCount: 0, lastFps: 60
 };
 
 function multiplier() { return 1 + Math.min(4, Math.floor(G.chain / 3)); }
@@ -220,6 +220,7 @@ function updateCamera(dt) {
   fill.position.set(Math.cos(camAz - 1.15) * 14, y - 1, Math.sin(camAz - 1.15) * 14);
   fill.target.position.set(0, y, 0);
   frontLight.position.set(Math.cos(camAz + 0.3) * 13, y + 9, Math.sin(camAz + 0.3) * 13);
+  frontLight.target.position.set(0, y, 0);
 }
 
 /* ---------------- HUD ---------------- */
@@ -382,7 +383,7 @@ function smashOnce() {
   ensurePlates(G.cur, C.VISIBLE);
 
   G.falling = true;
-  G.hitStop = G.holding ? 0.022 : 0.045;
+  G.hitStop = G.holding ? 0 : 0.04;
   G.shake = (G.holding ? 0.09 : 0.15) + 0.025 * Math.min(mult, 5) + (darkBreak ? 0.12 : 0);
   G.fovKick = (G.holding ? 2.5 : 5.5 + Math.min(3, mult)) + (darkBreak ? 4 : 0);
   G.squash = 0.1;
@@ -518,6 +519,11 @@ function setPaused(v) {
   if (v) {
     if (G.state !== 'playing') return;
     G.state = 'paused';
+    if (el.stats) {
+      const pr = renderer.getPixelRatio();
+      el.stats.textContent = 'FPS ' + Math.round(G.lastFps) + ' · دقة ' + pr.toFixed(2) + '× · ' +
+        renderer.info.render.calls + ' draw · ' + (renderer.info.render.triangles / 1000).toFixed(0) + 'k مثلث';
+    }
     G.holding = false; G.ptr = null; G.keyHold = false;
     overlay('pauseScreen', true);
   } else {
@@ -710,6 +716,9 @@ function update(dt, raw) {
   /* ---- skills: rush countdown + streak charge decay ---- */
   if (G.rush > 0) {
     G.rush -= raw;
+    /* self-healing visual state (never desyncs from the timer) */
+    if (!document.body.classList.contains('rush')) document.body.classList.add('rush');
+    if (el.rushBar && !el.rushBar.classList.contains('show')) el.rushBar.classList.add('show');
     if (G.rush <= 0) {
       endRush();
     } else if (el.rushFill) {
@@ -864,7 +873,6 @@ function update(dt, raw) {
   pole.position.y = by - 40;
   poleGlow.position.y = by - 40;
   poleGlow.material.map.offset.y = (poleGlow.material.map.offset.y || 0) + dt * 0.035;
-  underLight.position.set(0, by - 8, 3);
   backdrop.position.y = by;
 
   /* ---- drill FX: sparks + gyro rings ---- */
@@ -906,18 +914,19 @@ function frame(now) {
   let raw = (now - prev) / 1000;
   prev = now;
   if (!isFinite(raw) || raw < 0) raw = 0.016;
-  raw = Math.min(raw, 0.05);
+  raw = Math.min(raw, 0.1);   /* slow devices must not get time-dilation */
 
   /* ---- adaptive resolution: keeps weak devices smooth ---- */
   adaptFrames++;
   const adaptElapsed = now - adaptT;
-  if (adaptElapsed > 1500) {
+  if (adaptElapsed > 1200) {
     const fps = adaptFrames / (adaptElapsed / 1000);
+    G.lastFps = fps;
     adaptFrames = 0; adaptT = now;
     if (adaptWarm > 0) adaptWarm--;
     else if (G.state === 'playing' || G.state === 'menu' || G.state === 'dying') {
-      if (fps < 40 && renderScale > 0.55) {
-        renderScale = Math.max(0.55, renderScale - 0.2);
+      if (fps < 45 && renderScale > 0.5) {
+        renderScale = Math.max(0.5, renderScale - 0.15);
         applyRendererScale();
       } else if (fps > 57 && renderScale < 1) {
         renderScale = Math.min(1, renderScale + 0.1);
